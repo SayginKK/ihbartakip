@@ -1,0 +1,1 @@
+python -m ihbar_takip.arayuz --ana
