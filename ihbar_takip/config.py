@@ -37,16 +37,11 @@ class Ayarlar:
 
 
 def varsayilan() -> Ayarlar:
-    """Yıl değişince (2027) 'ana' yolunu güncelle."""
     yerel = Path(os.environ.get("LOCALAPPDATA") or Path.home())
-    ana = Path(r"\\Arkn-File\Arıkan_Arsivler\2026")
-    return Ayarlar(
-        veri_kok=ana / "Takip" / "_VERI_DOKUNMA",
-        ayna_kok=yerel / "ihbar",
-        kabul_arsiv=ana / "Takip" / "SBM",
-        red_arsiv=ana / "Sbm red ihbarları",
-        evrak_kok=Path(r"\\Arkn-File\Arıkan_Arsivler"),
-    )
+    ana = Path(r"\\Arkn-File\Arıkan_Arsivler")
+    takip = ana / "Takip"
+    return Ayarlar(veri_kok=takip / "_VERI_DOKUNMA", ayna_kok=yerel / "ihbar",
+                   kabul_arsiv=takip / "SBM", red_arsiv=takip / "Sbm red ihbarları", evrak_kok=ana)
 
 
 # SBM'deki "Alt Durum" listesi (value numaraları SBM ile aynı)

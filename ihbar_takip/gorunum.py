@@ -8,10 +8,10 @@ from .config import ALT_DURUM
 
 ALT_AD = dict(ALT_DURUM)
 KUTULAR = [("SEHL", "SEHL"), ("SRUH", "SRUH"), ("MEHL", "MEHL"), ("MRUH", "MRUH"),
-           ("TUT", "TUTANAK"), ("TCK", "TCK"), ("IBAN", "İBAN"), ("ILETISIM", "İLETİŞİM"),
-           ("SBM_ANA", "SBM"), ("DEGERK", "DEĞER K."), ("KTT_SORGU", "KTT SORGU")]
+           ("TUT", "TUTANAK"), ("SBM_ANA", "SBM"), ("DEGERK", "DEĞER K."), ("KTT_SORGU", "KTT SORGU"),
+           ("TCK", "TCK"), ("IBAN", "İBAN"), ("ILETISIM", "İLETİŞİM")]
 TUTANAK_GRUBU = ("ZABIT", "KTT", "TUTANAK", "BEYAN")
-KISA = {"gorulmedi": "Görülmedi", "onrapor": "Ön rapor yok", "kapama": "Kapama"}
+KISA = {"gorulmedi": "Görülmedi", "onrapor": "Ön rapor yok", "kapama": "Kapama","mail": "Mail bekliyor"}
 RENK = {1: "#b89b4b", 2: "#b87a4b", 3: "#b05a5e", 4: "#8f3f43"}
 SATIR_RENGI = {1: "#fff6d6", 2: "#ffe8d2", 3: "#ffdede", 4: "#ffdede"}
 
@@ -29,16 +29,39 @@ def etkin(k: dict) -> dict:
             "adres": t.get("adres") or sbm.get("adres", "")}
 
 
-FACETLER = [("sirket", "Sigorta şirketi"), ("urun", "Ürün"), ("ay", "Ay"), ("htip", "Hasar tipi"), ("yer", "Araç durumu"), ("ofis", "Ofise gelecek")]
+FACETLER = [("takip", "Takip durumu"), ("onrapor", "Ön rapor"), ("mail", "Mail"),
+            ("evrak", "Evrak durumu"), ("eksik", "Eksik evrak"), ("uyari", "Uyarı"),
+            ("sirket", "Sigorta şirketi"), ("urun", "Ürün"), ("ay", "Ay"), ("htip", "Hasar tipi"),
+            ("yer", "Araç durumu"), ("avukat", "Avukat"), ("yazdir", "Yazdırma"), ("giris", "Site girişi"),
+            ("ofis", "Ofise gelecek")]
+
+EVRAK_AD = {"tam": "Tam", "eksik": "Eksik", "klasor_yok": "Klasör yok", "evrak_klasoru_yok": "EVRAK yok",
+            "coklu": "Klasör seçilecek", "urun_yok": "Ürün bilinmiyor", "hata": "Tarama hatası"}
 
 
-def facetler(k: dict) -> dict:
+def facetler(k: dict, ev=None, uy=()) -> dict:
     e = etkin(k)
     t = k.get("takip") or {}
     d = uyari.gelis_tarihi(k)
     ay = d.strftime("%Y-%m") if d else ((k.get("arsiv") or {}).get("tarih") or "")[:7]
+    alt = t.get("alt") or []
+    ret = k.get("durum") == "ret"
     return {"sirket": e["sirket"] or "(bilinmiyor)", "urun": evrak.urun_adi(e["urun"]) or "(bilinmiyor)",
-            "ay": ay or "(tarihsiz)", "htip": t.get("htip") or "(yok)", "yer": t.get("yer") or "(yok)", "ofis": "Ofise gelecek" if t.get("ofis") else "(değil)"}
+            "ay": ay or "(tarihsiz)", "htip": t.get("htip") or "(yok)", "yer": t.get("yer") or "(yok)",
+            "ofis": "Ofise gelecek" if t.get("ofis") else "(değil)",
+            "takip": [ALT_AD[a] for a in alt if a in ALT_AD and ALT_AD[a] != "-"] or ["(seçilmemiş)"],
+            "onrapor": "Gitti" if any(a >= 5 for a in alt) else "Gitmedi",
+            "mail": "Atıldı" if t.get("mail") else "Atılmadı",
+            "evrak": "—" if ret else EVRAK_AD.get((ev or {}).get("durum"), "Taranıyor"),
+            "eksik": (not ret and (ev or {}).get("eksik")) or ["(yok)"],
+            "uyari": [KISA.get(u["kod"], u["kod"]) for u in uy] or ["(yok)"],
+            "avukat": "Avukatlı" if t.get("avukatli") else "Avukatsız",
+            "yazdir": "Yazdırıldı" if t.get("yazdirildi") else "Yazdırılmadı",
+            "giris": "Yapıldı" if t.get("giris") else "Yapılmadı"}
+
+
+def cok(v) -> list:
+    return v if isinstance(v, list) else [v]
 
 
 def sira_anahtari(k: dict):
@@ -115,7 +138,7 @@ def etiketler(k: dict, uy: list) -> list:
     if t.get("htip"):
         cikti.append((f"{t['htip']} hasar", "#a85c5f" if t["htip"] == "Ağır" else "#737d8c"))
     for u in uy:
-        cikti.append((KISA.get(u["kod"], u["kod"]), RENK.get(u["siddet"], "#b05a5e")))
+        cikti.append((u.get("kisa") or KISA.get(u["kod"], u["kod"]), RENK.get(u["siddet"], "#b05a5e")))
     if d == "kabul" and not t.get("giris") and not k.get("icerik_aktarildi"):
         cikti.append(("Giriş yok", "#8d96a3"))
     return cikti

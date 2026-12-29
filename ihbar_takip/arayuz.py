@@ -15,22 +15,23 @@ from pathlib import Path
 from PySide6 import QtCore, QtGui, QtWidgets
 from PySide6.QtCore import Qt
 
-from . import arsiv, config, evrak, gorunum, kopya, siteler, uyari
+from . import arsiv, config, evrak, gorunum, kopya, siteler, uyari, foto
 from .config import ALT_DURUM, ARAC_DURUMLARI, HASAR_TIPLERI
 from .depo import Depo, simdi
 
 SAYFA = 50
+TARAMA_GUN = 30
 ROL_REF = Qt.ItemDataRole.UserRole
 ROL_OZEL = Qt.ItemDataRole.UserRole + 1
 BASLIKLAR = ["Ref / Hasar no", "Plaka", "Şirket / Ürün", "Servis", "Atama", "Evrak", "Durum", "Not", "★"]
 
 TEMALAR = {
-    "acik": dict(bg="#e6eaf1", kart="#ffffff", kenar="#c3ccd9", yazi="#1b2333", soluk="#5b6676", alt="#f1f4f9",
-                 secim="#b3c8ff", girdi="#ffffff", vurgu="#4f5bd5", ust="#ffffff", hover="#e8efff",
-                 uyari1="#fff0bd", uyari2="#ffd9b3", uyari3="#ffc4c4", na="#c9d0db", yesil="#d8f3e5"),
-    "koyu": dict(bg="#10141b", kart="#1a202a", kenar="#2f3948", yazi="#e6eaf1", soluk="#93a0b4", alt="#1f2632",
-                 secim="#2f4f9a", girdi="#141a22", vurgu="#6f7bf0", ust="#1a202a", hover="#25304a",
-                 uyari1="#4d4117", uyari2="#59381b", uyari3="#612424", na="#3b4556", yesil="#1d3a2d"),
+    "acik": dict(bg="#eef1f6", kart="#ffffff", kenar="#dde3ec", yazi="#182033", soluk="#667085", alt="#f7f9fc",
+                 secim="#dbe4ff", girdi="#ffffff", vurgu="#4f46e5", ust="#ffffff", hover="#eef2ff",
+                 uyari1="#fff0bd", uyari2="#ffd9b3", uyari3="#ffe0e0", na="#c9d0db", yesil="#d8f3e5"),
+    "koyu": dict(bg="#0f131a", kart="#171c26", kenar="#2a3342", yazi="#e7ebf3", soluk="#95a2b8", alt="#1c2330",
+                 secim="#2b3a6b", girdi="#121721", vurgu="#7c83f5", ust="#171c26", hover="#232d45",
+                 uyari1="#4d4117", uyari2="#59381b", uyari3="#4a1f24", na="#3b4556", yesil="#1d3a2d"),
 }
 AKTIF = dict(TEMALAR["acik"])      # delegeler ve satır renkleri buradan okur
 
@@ -73,6 +74,11 @@ QScrollBar::handle:hover { background: $soluk; }
 QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }
 QScrollBar::add-page, QScrollBar::sub-page { background: none; }
 QToolTip { color: #1b2333; background: #fffbe6; border: 1px solid #d9a406; }
+QFrame#kutu { background: $alt; border: 1px solid $kenar; border-radius: 10px; }
+QLabel#bolum { font-size: 12px; color: $vurgu; margin: 0; }
+QHeaderView::section { padding: 9px 8px; }
+QPushButton#grup { text-align: left; border: none; border-bottom: 1px solid $kenar; border-radius: 0; padding: 7px 2px; font-weight: 700; }
+QPushButton#sayac { padding: 7px 14px; }
 """)
 
 
@@ -259,6 +265,23 @@ class PlakaDelegate(_TemelDelegate):
         p.drawText(o.rect.adjusted(8, 0, -4, -7), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom, yazi)
         p.restore()
 
+class RefDelegate(_TemelDelegate):
+    """Solda uyarı şeridi, ref kalın, hasar no silik."""
+
+    def paint(self, p, opt, idx):
+        o = self.zemin(p, opt, idx)
+        ref, hasar, sid = idx.data(ROL_OZEL) or ("", "", 0)
+        p.save()
+        if sid:
+            renk = {1: "#eab308", 2: "#f97316"}.get(sid, "#e5484d")
+            p.fillRect(o.rect.left(), o.rect.top() + 4, 4, o.rect.height() - 8, QtGui.QColor(renk))
+        f = p.font(); f.setBold(True); p.setFont(f)
+        p.setPen(QtGui.QColor(AKTIF["yazi"]))
+        p.drawText(o.rect.adjusted(12, 10, -4, 0), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop, str(ref))
+        f.setBold(False); p.setFont(f)
+        p.setPen(QtGui.QColor(AKTIF["soluk"]))
+        p.drawText(o.rect.adjusted(12, 0, -4, -10), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom, str(hasar))
+        p.restore()
 
 class YildizDelegate(_TemelDelegate):
     """Sol tarafta durum/gün geçme yuvarlağı, sağ tarafta yıldız (0 boş, 1 sarı, 2 mavi)."""
@@ -325,6 +348,43 @@ class Yukleme(QtWidgets.QFrame):
     def kapat(self):
         self.hide()
 
+class Anahtar(QtWidgets.QCheckBox):
+    def __init__(self, yazi):
+        super().__init__(yazi)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._x = 0.0
+        self._anim = QtCore.QVariantAnimation(self)
+        self._anim.setDuration(160)
+        self._anim.valueChanged.connect(self._kaydir)
+        self.toggled.connect(self._basla)
+
+    def _basla(self, acik):
+        self._anim.stop()
+        self._anim.setStartValue(self._x)
+        self._anim.setEndValue(1.0 if acik else 0.0)
+        self._anim.start()
+
+    def _kaydir(self, v):
+        self._x = float(v)
+        self.update()
+
+    def sizeHint(self):
+        return QtCore.QSize(52 + self.fontMetrics().horizontalAdvance(self.text()), 24)
+
+    def hitButton(self, pos):
+        return self.rect().contains(pos)
+
+    def paintEvent(self, e):
+        p = QtGui.QPainter(self)
+        p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+        y = (self.height() - 20) // 2
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QtGui.QColor(AKTIF["vurgu" if self.isChecked() else "na"]))
+        p.drawRoundedRect(0, y, 40, 20, 10, 10)
+        p.setBrush(QtGui.QColor("#ffffff"))
+        p.drawEllipse(int(2 + 20 * self._x), y + 2, 16, 16)
+        p.setPen(QtGui.QColor(AKTIF["yazi"]))
+        p.drawText(self.rect().adjusted(48, 0, 0, 0), Qt.AlignmentFlag.AlignVCenter, self.text())
 
 class Secenek(QtWidgets.QWidget):
     """Birini seçince diğeri kalkan, seçiliye tekrar basınca kalkan düğme grubu."""
@@ -372,13 +432,15 @@ class Ana(QtWidgets.QMainWindow):
         self._ayar_yol = Path(ayarlar.ayna_kok) / "ayarlar.json"
         self._ev_yol = Path(ayarlar.ayna_kok) / "evrak_onbellek.json"
         a = self._json(self._ayar_yol)
-        self.ana_pc = bool(a.get("ana_pc", False)) if ana_pc is None else ana_pc
+# Yetki sistemi hazır: ayarlar.json'da "ana_pc": false yapılmadığı sürece herkeste açık
+        self.ana_pc = True if ana_pc else bool(a.get("ana_pc", True))
         self.tema_adi = a.get("tema") or self._sistem_temasi()
         AKTIF.clear(); AKTIF.update(TEMALAR[self.tema_adi])
         QtWidgets.QApplication.instance().setStyleSheet(qss(AKTIF))
         self.tum: dict = {}
         self.ev: dict = {int(k): v for k, v in self._json(self._ev_yol).items()}
         self.ev_kirli = False
+        self.taranan: set = set()
         self.hazir: dict = {}
         self.liste: list = []
         self.filtre = "tum"
@@ -386,12 +448,19 @@ class Ana(QtWidgets.QMainWindow):
         self.sec = None
         self._dolduruluyor = False
         self._islem = False
+        self._tramer_acik = False
         self.kurtarilan: list = []
-        self.setWindowTitle("İhbar Takip")
+        try:
+            surum = (Path(__file__).resolve().parent.parent / "surum.txt").read_text(encoding="utf-8-sig").strip()
+        except OSError:
+            surum = "?"
+        self.setWindowTitle(f"İhbar Takip v{surum}")
         ekran = QtGui.QGuiApplication.primaryScreen().availableGeometry()      # ekrana göre aç (1080p, 720p ...)
         self.resize(min(1500, int(ekran.width() * 0.96)), min(900, int(ekran.height() * 0.94)))
         self.setMinimumSize(640, 420)
         self.move(ekran.center() - self.rect().center())
+        if a.get("pencere"):
+            self.restoreGeometry(QtCore.QByteArray.fromBase64(a["pencere"].encode()))
         self._arayuz_kur()
         self.yukleme = Yukleme(self.centralWidget(), self.depo.kullanici, self.depo.pc)
         self.yukleme.tema(AKTIF)
@@ -470,11 +539,7 @@ class Ana(QtWidgets.QMainWindow):
         self.arama.textChanged.connect(lambda _: self.listeyi_yenile(ilk_sayfa=True))
         self.arama.returnPressed.connect(self.arama_enter)
         u.addWidget(self.arama)
-        self.ana_kutu = QtWidgets.QCheckBox("Ana PC (panodan kopya al)")
-        self.ana_kutu.setChecked(self.ana_pc)
-        self.ana_kutu.toggled.connect(self.ana_pc_degisti)
-        u.addWidget(self.ana_kutu)
-        self.tema_kutu = QtWidgets.QCheckBox("Koyu tema")
+        self.tema_kutu = Anahtar("Koyu tema")
         self.tema_kutu.setChecked(self.tema_adi == "koyu")
         self.tema_kutu.toggled.connect(self.tema_degisti)
         u.addWidget(self.tema_kutu)
@@ -496,7 +561,9 @@ class Ana(QtWidgets.QMainWindow):
         self.tablo = QtWidgets.QTableWidget(0, len(BASLIKLAR))
         self.tablo.setHorizontalHeaderLabels(BASLIKLAR)
         self.tablo.verticalHeader().hide()
-        self.tablo.verticalHeader().setDefaultSectionSize(50)
+        self.tablo.verticalHeader().setDefaultSectionSize(58)
+        self.tablo.setItemDelegateForColumn(0, RefDelegate(self.tablo))
+        self.tablo.horizontalHeader().setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         self.tablo.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectionBehavior.SelectRows)
         self.tablo.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.SingleSelection)
         self.tablo.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -551,6 +618,10 @@ class Ana(QtWidgets.QMainWindow):
         self.statusBar().addPermanentWidget(self.ev_cubuk)
         self.durum_etiketi = QtWidgets.QLabel()
         self.statusBar().addPermanentWidget(self.durum_etiketi)
+        yenile = QtWidgets.QPushButton("⟳")
+        yenile.setToolTip("Kayıtları, uyarı günlerini ve evrakları yeniden oku")
+        yenile.clicked.connect(self.yenile_zorla)
+        self.statusBar().addPermanentWidget(yenile)
 
     def _panel_kur(self):
         v = QtWidgets.QVBoxLayout(self.panel_ic); v.setContentsMargins(14, 12, 14, 14); v.setSpacing(4)
@@ -579,10 +650,29 @@ class Ana(QtWidgets.QMainWindow):
         ust_satir.addLayout(sol_v, 1); ust_satir.addLayout(sag_v)
         v.addLayout(ust_satir); v.addWidget(self.p_uyari)
 
-        def bolum(ad):
-            l = QtWidgets.QLabel(ad.upper()); l.setObjectName("bolum"); v.addWidget(l)
+        ana = v
 
-        bolum("Araç, dosya ve servis (ref ve hasar no hariç düzenlenebilir)")
+        def bolum(ad):
+            nonlocal v
+            kart = QtWidgets.QFrame(); kart.setObjectName("kutu")
+            v = QtWidgets.QVBoxLayout(kart); v.setContentsMargins(10, 8, 10, 10); v.setSpacing(6)
+            l = QtWidgets.QLabel(ad); l.setObjectName("bolum"); v.addWidget(l)
+            ana.addSpacing(6); ana.addWidget(kart)
+
+        bolum("Araç, dosya ve servis")
+        def kopya_satir(kutu):
+                    h = QtWidgets.QHBoxLayout()
+                    h.setContentsMargins(0, 0, 0, 0)
+                    h.setSpacing(4)
+                    h.addWidget(kutu, 1)
+                    b = QtWidgets.QPushButton("📋")
+                    b.setFixedSize(28, 28)
+                    b.setToolTip("Kopyala")
+                    b.setStyleSheet("padding: 0; font-size: 13px;")
+                    b.clicked.connect(lambda _=False, k=kutu: self.kopyala(k.text()))
+                    h.addWidget(b)
+                    return h
+
         fs = QtWidgets.QFormLayout(); fs.setContentsMargins(0, 0, 0, 0)
         self.e_plaka = QtWidgets.QLineEdit(); self.e_model = QtWidgets.QLineEdit(); self.e_model.setPlaceholderText("Marka / model")
         self.e_sirket = QtWidgets.QLineEdit(); self.e_sirket.setPlaceholderText("Sigorta şirketi")
@@ -590,18 +680,24 @@ class Ana(QtWidgets.QMainWindow):
         self.e_servis = QtWidgets.QLineEdit()
         self.e_tel = QtWidgets.QLineEdit(); self.e_tel.setPlaceholderText("Servis telefonu")
         self.e_gelis = QtWidgets.QLineEdit()
-        fs.addRow("Plaka", self.e_plaka); fs.addRow("Marka / model", self.e_model)
+        fs.addRow("Plaka", kopya_satir(self.e_plaka)); fs.addRow("Marka / model", kopya_satir(self.e_model))
         fs.addRow("Şirket", self.e_sirket); fs.addRow("Ürün", self.c_urun)
         self.e_gord = QtWidgets.QLineEdit(); self.e_gord.setPlaceholderText("gg.aa.yyyy")
-        self.e_tramer = QtWidgets.QLineEdit(); self.e_tramer.setPlaceholderText("Tramer notu")
-        fs.addRow("Servis", self.e_servis); fs.addRow("Telefon", self.e_tel); fs.addRow("Geliş tarihi", self.e_gelis)
-        fs.addRow("Görüldüğü tarih", self.e_gord); fs.addRow("Tramer", self.e_tramer)
+        fs.addRow("Servis", kopya_satir(self.e_servis)); fs.addRow("Telefon", kopya_satir(self.e_tel)); fs.addRow("Geliş tarihi", self.e_gelis)
+        self.e_mail = QtWidgets.QLineEdit(); self.e_mail.setPlaceholderText("gg.aa.yyyy")
+        bugun = QtWidgets.QPushButton("Bugün"); bugun.clicked.connect(self.mail_bugun)
+        self.l_mail = QtWidgets.QLabel()
+        satir = QtWidgets.QHBoxLayout()
+        satir.addWidget(self.e_mail, 1); satir.addWidget(bugun); satir.addWidget(self.l_mail)
+        fs.addRow("Görüldüğü tarih", self.e_gord); fs.addRow("Mail atıldı", satir)
         fs.setRowVisible(self.e_sirket, False)
         fs.setRowVisible(self.c_urun, False)
         fs.setRowVisible(self.e_gelis, False)
         v.addLayout(fs)
 
         bolum("Evrak")
+        self.p_evrak = QtWidgets.QLabel(); self.p_evrak.setWordWrap(True); self.p_evrak.setTextFormat(Qt.TextFormat.RichText)
+        v.addWidget(self.p_evrak)
         self.p_evrak_kutu_w = QtWidgets.QWidget()
         self.p_evrak_kutu_l = QtWidgets.QGridLayout(self.p_evrak_kutu_w)
         self.p_evrak_kutu_l.setContentsMargins(0, 2, 0, 4)
@@ -609,8 +705,10 @@ class Ana(QtWidgets.QMainWindow):
         for col in range(4):
             self.p_evrak_kutu_l.setColumnStretch(col, 1)
         v.addWidget(self.p_evrak_kutu_w)
-        self.p_evrak = QtWidgets.QLabel(); self.p_evrak.setWordWrap(True); self.p_evrak.setTextFormat(Qt.TextFormat.RichText)
-        v.addWidget(self.p_evrak)
+        self.b_foto = QtWidgets.QPushButton(); self.b_foto.hide(); self.b_foto.clicked.connect(self.foto_aktar)
+        v.addWidget(self.b_foto)
+        self.foto_ref, self.foto_liste, self._isler = None, [], set()
+        self.foto_kopya: set = set()
         self.p_klasor = QtWidgets.QWidget(); self.p_klasor_l = QtWidgets.QGridLayout(self.p_klasor)
         self.p_klasor_l.setContentsMargins(0, 0, 0, 0); self.p_klasor_l.setSpacing(4)
         v.addWidget(self.p_klasor)
@@ -665,8 +763,8 @@ class Ana(QtWidgets.QMainWindow):
         for b in (self.b_ofis, self.b_avukat):
             b.clicked.connect(self.panel_degisti)
         self.c_urun.currentIndexChanged.connect(self.panel_degisti)
-        self._tarih_bicim(self.e_gord); self._tarih_bicim(self.e_gelis)
-        for e in (self.e_gord, self.e_tramer, self.e_servis, self.e_tel, self.e_gelis, self.e_plaka, self.e_model, self.e_sirket):
+        self._tarih_bicim(self.e_gord); self._tarih_bicim(self.e_gelis); self._tarih_bicim(self.e_mail)
+        for e in (self.e_gord, self.e_mail, self.e_servis, self.e_tel, self.e_gelis, self.e_plaka, self.e_model, self.e_sirket):
             e.textEdited.connect(self.panel_degisti)
         self.t_not.textChanged.connect(self.panel_degisti)
 
@@ -682,6 +780,8 @@ class Ana(QtWidgets.QMainWindow):
         self.t_durum.start()
         self.t_varlik = QtCore.QTimer(self); self.t_varlik.setInterval(15000); self.t_varlik.timeout.connect(self.varlik_guncelle); self.t_varlik.start()
         self.t_secili_evrak = QtCore.QTimer(self); self.t_secili_evrak.setInterval(15000); self.t_secili_evrak.timeout.connect(self.secili_evrak_yenile); self.t_secili_evrak.start()
+        self.t_gorunen = QtCore.QTimer(self); self.t_gorunen.setSingleShot(True); self.t_gorunen.setInterval(500)
+        self.t_gorunen.timeout.connect(self.gorunen_tara)
 
     # --------------------------------------------------------------- veri akışı
     def ilk_yukle(self):
@@ -726,6 +826,9 @@ class Ana(QtWidgets.QMainWindow):
         h["arama_k"] = h["arama"].replace(" ", "")
         t = self.tum[ref].get("takip") or {}
         h["fav"] = 2 if t.get("fav_genel") else (1 if t.get(self.fav_anahtar) else 0)
+        if not self.ev.get(ref) and not self.yakin_mi(ref) and self.tum[ref].get("durum") != "ret":
+            h["evrak_metin"] = "—"
+            h["facet"]["evrak"] = "Taranmadı"
         self.hazir[ref] = h
 
     def hepsini_hazirla(self):
@@ -733,15 +836,28 @@ class Ana(QtWidgets.QMainWindow):
         for ref in self.tum:
             self.hazirla_bir(ref)
 
+    def yakin_mi(self, ref: int) -> bool:
+        return (dt.date.today() - gorunum.sira_anahtari(self.tum[ref])[0]).days <= TARAMA_GUN
+
     def evrak_hepsi(self, yenile: bool):
         if yenile:
             self.isci.indeksi_yenile()
-        sirali = [r for r in sorted(self.tum, reverse=True) if self.tum[r].get("durum") != "ret"]   # redlerde evrak taranmaz
-        gorunen = [r for r in self.liste[self.sayfa * SAYFA:(self.sayfa + 1) * SAYFA] if r in sirali]
-        self.isci.iste([(r, self._ozet(self.tum[r])) for r in sirali if r not in gorunen], False)
-        self.isci.iste([(r, self._ozet(self.tum[r])) for r in gorunen], True)
+            self.taranan.clear()
+        yakin = [r for r in sorted(self.tum, reverse=True)
+                 if self.tum[r].get("durum") not in ("ret", "kapandi") and self.yakin_mi(r)]
+        self.isci.iste([(r, self._ozet(self.tum[r])) for r in yakin], False)
         self.ev_toplam = self.isci.bekleyen()
         self.evrak_ilerleme()
+        self.t_gorunen.start()
+
+    def gorunen_tara(self):
+        """Ekrandaki sayfada olup bu açılışta taranmamış dosyaları öne alır."""
+        dilim = self.liste[self.sayfa * SAYFA:(self.sayfa + 1) * SAYFA]
+        isler = [(r, self._ozet(self.tum[r])) for r in dilim
+                 if r not in self.taranan and self.tum[r].get("durum") != "ret"]
+        if isler:
+            self.isci.iste(isler, True)
+            self.evrak_ilerleme()
 
     def evrak_ilerleme(self):
         kalan = self.isci.bekleyen()
@@ -756,6 +872,7 @@ class Ana(QtWidgets.QMainWindow):
 
     def evrak_geldi(self, ref: int, s: dict):
         self.ev[ref] = s
+        self.taranan.add(ref)
         self.ev_kirli = True
         if ref in self.tum:
             self.hazirla_bir(ref)
@@ -800,6 +917,24 @@ class Ana(QtWidgets.QMainWindow):
         if self.sec in degisen and not self.kayit_zamani.isActive():
             self.panel_doldur(self.sec)
 
+    def yenile_zorla(self):
+        self.kayit_zamani.stop()
+        self.panel_kaydet()                      # yazılmakta olan not kaybolmasın
+        try:
+            self.depo.bekleyenleri_aktar()
+            self.tum = self.depo.tum()
+        except OSError:
+            self.bilgi("Yenilenemedi: sunucuya erişilemiyor")
+            return
+        if not self.depo.sunucu_hatasi:
+            self.son_yenileme = dt.datetime.now()
+        self.hepsini_hazirla()
+        self.listeyi_yenile()
+        if self.sec is not None:
+            self.panel_doldur(self.sec)
+        self.evrak_hepsi(True)
+        self.bilgi("Sunucu yok, eldeki kayıtlar gösteriliyor" if self.depo.sunucu_hatasi else "Yenilendi", 3000)
+
     def durum_yaz(self):
         ok = not self.depo.sunucu_hatasi and self.depo.sunucu_var()
         bekleyen = self.depo.bekleyen_sayisi()
@@ -829,7 +964,8 @@ class Ana(QtWidgets.QMainWindow):
                 continue
             temel.append(ref)
         self.facet_yenile(temel)
-        liste = [r for r in temel if all(not sec or self.hazir[r]["facet"][a] in sec for a, sec in self.fsec.items())]
+        liste = [r for r in temel if all(not sec or sec.intersection(gorunum.cok(self.hazir[r]["facet"][a]))
+                                         for a, sec in self.fsec.items())]
         liste.sort(key=lambda r: gorunum.sira_anahtari(self.hazir[r]["k"]), reverse=True)   # atama tarihine göre
         self.liste = liste
         if ilk_sayfa:
@@ -855,11 +991,12 @@ class Ana(QtWidgets.QMainWindow):
         self.sayfa_etiket.setText(f"{len(self.liste)} ihbar · sayfa {self.sayfa + 1}/{toplam}")
         self.onceki.setEnabled(self.sayfa > 0)
         self.sonraki.setEnabled(self.sayfa + 1 < toplam)
+        self.t_gorunen.start()
 
     def satir_yaz(self, r: int, ref: int):
         h = self.hazir[ref]; k = h["k"]; e = h["e"]
         t = k.get("takip") or {}
-        not_ = (t.get("not") or "") + (f"   [Tramer: {t['tramer']}]" if t.get("tramer") else "")
+        not_ = (t.get("not") or "") + (f"   [Mail: {t['mail']}]" if t.get("mail") else "")
         servis = e["servis"] + ("\n" + e["telefon"] if e["telefon"] else "")
         metin = [f"{ref}\n{k.get('hasar_no', '')}", e["plaka"], f"{e['sirket'] or '—'}\n{e['urun']}", servis,
                  h["atama"], h["evrak_metin"], "", not_, ""]
@@ -869,6 +1006,7 @@ class Ana(QtWidgets.QMainWindow):
             it = QtWidgets.QTableWidgetItem(m)
             it.setData(ROL_REF, ref)
             if c == 0:
+                it.setData(ROL_OZEL, (ref, k.get("hasar_no", ""), sid))
                 it.setToolTip("Üst satır SBM no, alt satır dosya no: tıklayınca kopyalanır")
             if c == 1:
                 it.setData(ROL_OZEL, (e["plaka"], e["marka_model"]))
@@ -930,12 +1068,19 @@ class Ana(QtWidgets.QMainWindow):
         self.f_liste, self.f_imza = {}, {}
         self.fsec = {a: set() for a, _ in gorunum.FACETLER}
         for ad, baslik in gorunum.FACETLER:
-            l = QtWidgets.QLabel(baslik.upper()); l.setObjectName("bolum"); v.addWidget(l)
+            acik = ad in ("takip", "onrapor", "mail", "evrak")
+            b = QtWidgets.QPushButton(("▾ " if acik else "▸ ") + baslik); b.setObjectName("grup")
             lw = QtWidgets.QListWidget()
-            lw.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.MultiSelection)   # tıklayınca aç/kapa
-            lw.setMinimumHeight(54); lw.setMaximumHeight(230)
+            lw.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.MultiSelection)
             lw.itemSelectionChanged.connect(lambda a=ad: self.facet_degisti(a))
-            v.addWidget(lw); self.f_liste[ad] = lw
+            v.addWidget(b); v.addWidget(lw); self.f_liste[ad] = lw
+            lw.setVisible(acik)
+
+            def ac_kapa(_=False, l=lw, d=b, ad_=baslik):
+                l.setVisible(l.isHidden())
+                d.setText(("▸ " if l.isHidden() else "▾ ") + ad_)
+
+            b.clicked.connect(ac_kapa)
         v.addStretch(1)
         self.filtre_alan.setWidget(ic)
 
@@ -969,8 +1114,8 @@ class Ana(QtWidgets.QMainWindow):
         for ad, _ in gorunum.FACETLER:
             sayim: dict = {}
             for r in temel:
-                v = self.hazir[r]["facet"][ad]
-                sayim[v] = sayim.get(v, 0) + 1
+                for v in gorunum.cok(self.hazir[r]["facet"][ad]):
+                    sayim[v] = sayim.get(v, 0) + 1
             for v in self.fsec[ad]:
                 sayim.setdefault(v, 0)
             ogeler = sorted(sayim.items(), key=(lambda x: x[0]) if ad == "ay" else (lambda x: (-x[1], x[0])), reverse=(ad == "ay"))
@@ -981,6 +1126,7 @@ class Ana(QtWidgets.QMainWindow):
             lw = self.f_liste[ad]
             self._f_doluyor = True
             lw.clear()
+            lw.setFixedHeight(min(len(ogeler), 7) * 27 + 8)
             for v, n in ogeler:
                 it = QtWidgets.QListWidgetItem(f"{v}   ({n})")
                 it.setData(ROL_REF, v)
@@ -1108,9 +1254,10 @@ class Ana(QtWidgets.QMainWindow):
             self.p_uyari.hide()
         self._evrak_paneli(ev, h)
         if not sadece_evrak:
+            self.foto_ara()
             self.s_htip.koy(t.get("htip", "")); self.s_yer.koy(t.get("yer", ""))
             self.b_ofis.setChecked(bool(t.get("ofis"))); self.b_avukat.setChecked(bool(t.get("avukatli")))
-            self.e_gord.setText(t.get("gord", "")); self.e_tramer.setText(t.get("tramer", ""))
+            self.e_gord.setText(t.get("gord", "")); self.e_mail.setText(t.get("mail", "")); self.e_mail.setStyleSheet("")
             secili = set(t.get("alt") or [])
             for no, b in self.alt_butonlar.items():
                 b.blockSignals(True)
@@ -1125,6 +1272,7 @@ class Ana(QtWidgets.QMainWindow):
             self.e_sirket.setReadOnly(bool(e["sirket"])); self.c_urun.setEnabled(not e["urun"])   # şirket ve ürün doluysa sabit
             self.e_gelis.setPlaceholderText(h["atama"].split("\n")[0] if h["atama"] != "—" else "gg.aa.yyyy")
             self.t_not.setPlainText(t.get("not", ""))
+            self._mail_sayac(k)
         y = t.get("yazdirildi")
         self.b_yazdir.setText("✔ Yazdırıldı" if y else "🖨 Yazdır")
         self.b_yazdir.setToolTip("Tıkla: tekrar yazdır / işareti kaldır" if y else "Resmi yazdır ve yazdırıldı diye işaretle")
@@ -1143,6 +1291,68 @@ class Ana(QtWidgets.QMainWindow):
         self.p_ayrinti.setText("<br>".join(ayr))
         self.p_sbm.setText("<br>".join(f"<span style='color:#6b7686'>{a}</span>: {v}" for a, v in sbm.items()) or "—")
         self._dolduruluyor = False
+
+    def _arka(self, fn, sonra):
+        i = ArkaIs(fn); i.setAutoDelete(False); self._isler.add(i)
+        i.bitti.connect(lambda r, i=i: (self._isler.discard(i), sonra(r)))
+        QtCore.QThreadPool.globalInstance().start(i)
+
+    def foto_ara(self):
+        ref = self.sec
+        if ref == self.foto_ref or ref not in self.hazir:
+            return
+        self.foto_ref, self.foto_liste = ref, []
+        self.b_foto.hide()
+        h = self.hazir[ref]
+        kok, k, plaka = self.ay.evrak_kok, h["k"], h["e"]["plaka"]
+        self._arka(lambda: foto.bul(kok, k, plaka), lambda r: self.foto_bulundu(ref, r))
+
+    def foto_bulundu(self, ref, r):
+        if ref == self.sec and isinstance(r, list) and r:
+            self.foto_liste = r
+            self.foto_kontrol()
+
+    def foto_kontrol(self):
+        ref, kaynak = self.sec, list(self.foto_liste)
+        if ref != self.foto_ref or not kaynak or ref not in self.ev or ref in self.foto_kopya:
+            return
+        hedef = self.ev[ref].get("klasor")
+        self._arka(lambda: len(foto.eksikler(kaynak, hedef)), lambda n: self.foto_goster(ref, n))
+
+    def foto_goster(self, ref, n):
+        if ref != self.sec or ref in self.foto_kopya or not isinstance(n, int):
+            return
+        self.b_foto.setVisible(n > 0)
+        if n:
+            self.b_foto.setText(f"📷 Eksper fotoğrafları bulundu ({n} dosya), aktar")
+            self.b_foto.setEnabled(True)
+
+    def foto_aktar(self):
+        ref, hedef = self.sec, (self.ev.get(self.sec) or {}).get("klasor")
+        if not hedef:
+            QtWidgets.QMessageBox.information(self, "Eksper fotoğrafları", "Önce dosyanın plaka klasörünü seç ya da aç.")
+            return
+        kaynak = list(self.foto_liste)
+        metin = "\n".join(f"{p.parent.name} / {p.name}" for p in kaynak)
+        cevap = QtWidgets.QMessageBox.question(self, "Eksper fotoğrafları", f"Aktarılsın mı?\n\n{metin}\n\nHedef: {hedef}")
+        if cevap != QtWidgets.QMessageBox.StandardButton.Yes:
+            return
+        self.foto_kopya.add(ref)
+        self.b_foto.setEnabled(False); self.b_foto.setText("Kopyalanıyor…")
+        self._arka(lambda: foto.aktar(kaynak, hedef), lambda r: self.foto_aktarildi(ref, r))
+
+    def foto_aktarildi(self, ref, r):
+        self.foto_kopya.discard(ref)
+        hata = isinstance(r, Exception)
+        if hata:
+            QtWidgets.QMessageBox.warning(self, "Eksper fotoğrafları", f"Kopyalanamadı:\n{r}")
+        else:
+            self.bilgi(f"{r} dosya kopyalandı")
+        if ref == self.sec:
+            self.b_foto.setEnabled(True)
+            self.b_foto.setText("Tekrar dene" if hata else "✔ Fotoğraflar aktarıldı")
+            self.b_foto.setVisible(hata)
+            self.isci.iste([(ref, self._ozet(self.tum[ref]))], True)
 
     def _evrak_paneli(self, ev, h):
         while self.p_evrak_kutu_l.count():
@@ -1208,22 +1418,56 @@ class Ana(QtWidgets.QMainWindow):
             if w:
                 w.deleteLater()
         butonlar = []
+        eksik_acilabilir = False
         if ev and ev.get("klasor"):
             kl = Path(ev["klasor"])
-            butonlar.append(("📁 Plaka klasörü", kl))
-            butonlar += [(f"📂 {a}", kl / a) for a in ev.get("alt_klasorler", [])]
-        elif ev and ev.get("durum") == "klasor_yok" and self.sec is not None:
-            butonlar.append(("➕ Yeni klasör aç", "yeni"))
-        butonlar.append(("Klasörü elle seç…", None))
-        for i, (ad, yol) in enumerate(butonlar):
+            altlar = ev.get("alt_klasorler", [])
+            butonlar.append(("📁 Ana Klasör", lambda: ac(kl)))
+            butonlar += [(f"📂 {a}", lambda y=kl / a: ac(y)) for a in altlar]
+            eksik_acilabilir = True
+        else:
+            altlar = []
+            eksik_acilabilir = bool(ev) and ev.get("durum") == "klasor_yok"
+        if eksik_acilabilir:
+            var = [evrak.sade(a) for a in altlar]
+            for ad in ("EVRAK", "HASAR", "SBM", "OLAY", "ONARIM"):
+                s = evrak.sade(ad)
+                if any(v.startswith(s) if s == "evrak" else v == s for v in var):
+                    continue
+                butonlar.append((f"➕ {ad}", lambda a=ad: self.klasor_olustur(a)))
+        butonlar.append(("Klasörü elle seç…", self.klasor_sec_elle))
+        for i, (ad, is_) in enumerate(butonlar):
             b = QtWidgets.QPushButton(ad)
-            if yol == "yeni":
-                b.clicked.connect(self.yeni_klasor_olustur)
-            elif yol:
-                b.clicked.connect(lambda _=False, y=yol: ac(y))
-            else:
-                b.clicked.connect(self.klasor_sec_elle)
+            b.clicked.connect(lambda _=False, f=is_: f())
             self.p_klasor_l.addWidget(b, i // 3, i % 3)
+
+    def klasor_olustur(self, alt: str):
+        if self.sec is None or self.sec not in self.hazir:
+            return
+        h = self.hazir[self.sec]
+        mevcut = (self.ev.get(self.sec) or {}).get("klasor")
+        if mevcut:
+            ana = Path(mevcut)
+        else:
+            plaka = arsiv.plaka_duzelt(h["e"]["plaka"] or "")
+            plaka = re.sub(r'[\\/:*?"<>|]+', " ", plaka).strip()
+            if not plaka:
+                QtWidgets.QMessageBox.warning(self, "Yeni klasör", "Plaka bilgisi boş, klasör oluşturulamadı.")
+                return
+            gd = uyari.gelis_tarihi(h["k"]) or dt.date.today()
+            ana = Path(self.ay.evrak_kok) / str(gd.year) / config.ay_klasoru(gd.month) / "OTO HASAR" / plaka
+        hedef = ana / alt
+        try:
+            hedef.mkdir(parents=True, exist_ok=True)
+        except OSError as ex:
+            QtWidgets.QMessageBox.warning(self, "Yeni klasör", f"Klasör oluşturulamadı:\n{hedef}\n\n{ex}")
+            return
+        if mevcut:
+            self.isci.iste([(self.sec, self._ozet(self.tum[self.sec]))], True)
+        else:
+            self._klasor_yaz(str(ana))
+        ac(hedef)
+        self.bilgi(f"Klasör oluşturuldu: {hedef}", 5000)
 
     def _klasor_yaz(self, yol: str):
         if self.sec is None:
@@ -1238,28 +1482,6 @@ class Ana(QtWidgets.QMainWindow):
     def klasor_sec_combo(self):
         if self.kl_combo.currentData():
             self._klasor_yaz(self.kl_combo.currentData())
-
-    def yeni_klasor_olustur(self):
-        if self.sec is None or self.sec not in self.hazir:
-            return
-        h = self.hazir[self.sec]
-        k = h["k"]
-        plaka = arsiv.plaka_duzelt(h["e"]["plaka"] or "")
-        plaka = re.sub(r'[\\/:*?"<>|]+', " ", plaka).strip()
-        if not plaka:
-            QtWidgets.QMessageBox.warning(self, "Yeni klasör", "Plaka bilgisi boş, klasör oluşturulamadı.")
-            return
-        gd = uyari.gelis_tarihi(k)
-        ay = gd.month if gd else dt.date.today().month
-        hedef = Path(self.ay.evrak_kok) / str(self.yil) / config.ay_klasoru(ay) / "OTO HASAR" / plaka
-        try:
-            (hedef / "EVRAK").mkdir(parents=True, exist_ok=True)
-        except OSError as ex:
-            QtWidgets.QMessageBox.warning(self, "Yeni klasör", f"Klasör oluşturulamadı:\n{hedef}\n\n{ex}")
-            return
-        self._klasor_yaz(str(hedef))
-        ac(hedef)
-        self.bilgi(f"Klasör oluşturuldu: {hedef}", 5000)
 
     def klasor_sec_elle(self):
         yol = QtWidgets.QFileDialog.getExistingDirectory(self, "Plaka klasörünü seç")
@@ -1286,7 +1508,7 @@ class Ana(QtWidgets.QMainWindow):
         plaka = self.e_plaka.text().strip()
         yeni = {"htip": self.s_htip.al(), "yer": self.s_yer.al(), "ofis": 1 if self.b_ofis.isChecked() else 0,
                 "avukatli": self.b_avukat.isChecked(), "gord": self._gord_gecerli(t),
-                "tramer": self.e_tramer.text().strip(), "not": self.t_not.toPlainText().strip(),
+                "mail": self._mail_gecerli(t), "not": self.t_not.toPlainText().strip(),
                 "gelis": gelis, "alt": alt}
         d = {}
         for anahtar, deger in yeni.items():
@@ -1325,6 +1547,27 @@ class Ana(QtWidgets.QMainWindow):
                 kutu.setText(yeni)
         kutu.textEdited.connect(duzelt)
 
+    def mail_bugun(self):
+        if self.sec is not None:
+            self.e_mail.setText(f"{dt.date.today():%d.%m.%Y}")
+            self.panel_degisti()
+
+    def _mail_gecerli(self, t):
+        g = self.e_mail.text().strip()
+        if g and uyari._tarih(g) is None:
+            self.e_mail.setStyleSheet("border: 2px solid #e5484d;")
+            return t.get("mail", "")
+        self.e_mail.setStyleSheet("")
+        return g
+
+    def _mail_sayac(self, k):
+        m = uyari.mail_gun(k)
+        self.l_mail.setVisible(m is not None)
+        if m is not None:
+            renk = "#e5484d" if m >= 5 else "#d99a06" if m >= 2 else "#22a06b"
+            self.l_mail.setText(f"{m}. gün" if m else "bugün")
+            self.l_mail.setStyleSheet(f"background: {renk}; color: white; border-radius: 8px; padding: 2px 8px; font-weight: 700;")
+
     def _gord_gecerli(self, t):
         g = self.e_gord.text().strip()
         if g and uyari._tarih(g) is None:                 # yarım/geçersiz tarih kaydedilmez, kutu kırmızı olur
@@ -1352,6 +1595,7 @@ class Ana(QtWidgets.QMainWindow):
         self.satir_guncelle(ref)
         self.t_sayac.start()
         self.panel_doldur(ref, sadece_evrak=True)
+        self.foto_kontrol()
         self.bilgi("Kaydedildi", 2000)
 
     def resim_yolu(self, k: dict):
@@ -1399,7 +1643,11 @@ class Ana(QtWidgets.QMainWindow):
         if not self.ana_pc or self._islem:
             return
         pano = QtWidgets.QApplication.clipboard()
-        metin = pano.text()
+        metin = pano.text() or ""
+        no = metin.strip()
+        if re.fullmatch(r"\d{18}", no):
+            QtCore.QTimer.singleShot(0, lambda n=no: self.tramer_sor(n))
+            return
         liste = kopya.liste_coz(metin)
         if liste is not None:
             self.liste_aktar(liste, pano, metin)
@@ -1432,6 +1680,43 @@ class Ana(QtWidgets.QMainWindow):
         self.arama.blockSignals(True); self.arama.setText(""); self.arama.blockSignals(False)
         self.listeyi_yenile(ilk_sayfa=True)
         self.sec_ref(ref)
+
+    def tramer_sor(self, no: str):
+        ref = self.sec
+        if self._tramer_acik:
+            return
+        if ref not in self.hazir:
+            self.bilgi("Tramer no kopyalandı ama seçili dosya yok")
+            return
+        if no in ((self.tum[ref].get("takip") or {}).get("not") or ""):
+            self.bilgi("Bu tramer no zaten notta")
+            return
+        self._tramer_acik = True
+        try:
+            m = QtWidgets.QMessageBox(self)
+            m.setWindowTitle("Tramer no")
+            m.setText(f"{no}\n\n{self.hazir[ref]['e']['plaka']} · SBM no {ref}\n\nBu dosyanın tramer numarası mı?")
+            evet = m.addButton("Evet", QtWidgets.QMessageBox.ButtonRole.YesRole)
+            m.addButton("Hayır", QtWidgets.QMessageBox.ButtonRole.NoRole)
+            m.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint)
+            m.exec()
+        finally:
+            self._tramer_acik = False
+        if m.clickedButton() is not evet:
+            return
+        if ref == self.sec:
+            self.kayit_zamani.stop()
+            self.panel_kaydet()                       # yazılmakta olan not kaybolmasın
+        t = self.tum[ref].get("takip") or {}
+        not_ = f"Tramer No: {no}\n{t.get('not') or ''}".strip()
+        alt = sorted(set(t.get("alt") or []) | {3})   # 3 = Tramer Girişi
+        self.tum[ref] = self.depo.kaydet(ref, {"takip.not": not_, "takip.alt": alt}, kaynak="elle")
+        self.hazirla_bir(ref)
+        self.satir_guncelle(ref)
+        if ref == self.sec:
+            self.panel_doldur(ref)
+        self.t_sayac.start()
+        self.bilgi(f"Tramer no {ref} notuna yazıldı")
 
     def kopyala(self, metin):
         if str(metin).strip():
@@ -1504,6 +1789,8 @@ class Ana(QtWidgets.QMainWindow):
         self.kayit_zamani.stop()
         self.panel_kaydet()
         self.ev_kaydet()
+        self._yaz_json(self._ayar_yol, {**self._json(self._ayar_yol),
+                                        "pencere": bytes(self.saveGeometry().toBase64()).decode()})
         self.depo.varlik_yaz(False)
         self.isci.durdur()
         self.isci.wait(2000)
@@ -1542,7 +1829,7 @@ def main(argv=None) -> int:
         QtWidgets.QMessageBox.information(None, "İhbar Takip", "Program zaten açık (görev çubuğuna bak).")
         return 0
     app._kilit = kilit
-    pencere = Ana(ayar, p.yil, True if p.ana else None)
+    pencere = Ana(ayar, p.yil, p.ana)
     pencere.show()
     return app.exec()
 

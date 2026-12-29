@@ -31,25 +31,31 @@ def gun_farki(kayit: dict, bugun=None):
     return None if a is None else ((bugun or dt.date.today()) - a).days
 
 
+def mail_gun(kayit: dict, bugun=None):
+    d = _tarih((kayit.get("takip") or {}).get("mail"))
+    return None if d is None else max(0, ((bugun or dt.date.today()) - d).days)
+
+
 def uyarilar(kayit: dict, evrak_sonuc=None, bugun=None) -> list:
     """[{'kod','metin','siddet'}]  siddet: 1 sarı, 2 turuncu, 3 kırmızı (avukatlıda +1)"""
-    if kayit.get("durum") != "kabul" or kayit.get("silindi") or kayit.get("liste_aktarildi"):
-        return []
-    n = gun_farki(kayit, bugun)
-    if n is None:
+    if kayit.get("durum") != "kabul" or kayit.get("silindi"):
         return []
     t = kayit.get("takip") or {}
-    alt = set(t.get("alt") or [])
-    goruldu = 1 in alt or bool(t.get("gord"))
-    on_rapor = any(a >= 5 for a in alt)
-    evraksiz = bool(evrak_sonuc) and evrak_sonuc.get("durum") in ("eksik", "klasor_yok")
     cikti = []
-    if n >= 2 and not goruldu:
-        cikti.append({"kod": "gorulmedi", "metin": f"Araç görülmedi ({n}. gün)", "siddet": 1})
-    if n >= 3 and not on_rapor:
-        cikti.append({"kod": "onrapor", "metin": f"Ön rapor gitmedi ({n}. gün)", "siddet": 2})
-    if n >= 10 and (not goruldu or evraksiz):
-        cikti.append({"kod": "kapama", "metin": f"Talepsiz kapama zamanı ({n}. gün)", "siddet": 3})
+    n = gun_farki(kayit, bugun)
+    if n is not None and not kayit.get("liste_aktarildi"):
+        alt = set(t.get("alt") or [])
+        goruldu = 1 in alt or bool(t.get("gord"))
+        evraksiz = bool(evrak_sonuc) and evrak_sonuc.get("durum") in ("eksik", "klasor_yok")
+        if n >= 2 and not goruldu:
+            cikti.append({"kod": "gorulmedi", "metin": f"Araç görülmedi ({n}. gün)", "siddet": 1})
+        if n >= 3 and not any(a >= 5 for a in alt):
+            cikti.append({"kod": "onrapor", "metin": f"Ön rapor gitmedi ({n}. gün)", "siddet": 2})
+        if n >= 10 and (not goruldu or evraksiz):
+            cikti.append({"kod": "kapama", "metin": f"Talepsiz kapama zamanı ({n}. gün)", "siddet": 3})
+    m = mail_gun(kayit, bugun)
+    if m is not None and m >= 2:
+        cikti.append({"kod": "mail", "kisa": f"Mail {m}. gün", "metin": f"Mail atılalı {m}. gün", "siddet": 3 if m >= 5 else 1})
     if t.get("avukatli"):
         for u in cikti:
             u["siddet"] += 1

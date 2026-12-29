@@ -135,30 +135,44 @@ def _pl(s: str) -> str:
 
 
 class KlasorIndeksi:
-    """Ay klasörlerindeki 'OTO HASAR' listesini bir kez okuyup bellekte tutar (ağ yavaş)."""
+    """<kök>\\<yıl>\\<ay>\\OTO HASAR listelerini bir kez okuyup bellekte tutar."""
 
-    def __init__(self, evrak_kok, yil: int):
-        self.yil_dizin = Path(evrak_kok) / str(yil)
+    def __init__(self, evrak_kok, yil: int | None = None):
+        self.kok = Path(evrak_kok)
+        self.yil = yil or dt.date.today().year
         self._onbellek: dict = {}
 
-    def _liste(self, ay: int) -> list:
-        if ay not in self._onbellek:
-            try:
-                d = self.yil_dizin / ay_klasoru(ay) / "OTO HASAR"
-                self._onbellek[ay] = [p for p in d.iterdir() if p.is_dir()]
-            except OSError:
-                self._onbellek[ay] = []
-        return self._onbellek[ay]
+    def yillar(self) -> list:
+        try:
+            return sorted((int(p.name) for p in self.kok.iterdir()
+                           if re.fullmatch(r"20\d\d", p.name) and p.is_dir()), reverse=True)
+        except OSError:
+            return [self.yil]
 
-    def bul(self, plaka: str, ay: int | None = None) -> list:
-        """Plakayla başlayan klasörler ('27 PC 048', '27 PC 048 ikinci hasar' ...)."""
+    def _liste(self, yil: int, ay: int) -> list:
+        if (yil, ay) not in self._onbellek:
+            try:
+                d = self.kok / str(yil) / ay_klasoru(ay) / "OTO HASAR"
+                self._onbellek[yil, ay] = [p for p in d.iterdir() if p.is_dir()]
+            except OSError:
+                self._onbellek[yil, ay] = []
+        return self._onbellek[yil, ay]
+
+    def bul(self, plaka: str, ay: int | None = None, yil: int | None = None) -> list:
         if not plaka:
             return []
         rx = re.compile("^" + re.escape(_pl(plaka)) + r"(?![0-9A-Z])")
-        sonuc = []
-        for a in ([ay] if ay else range(12, 0, -1)):
-            sonuc += [p for p in self._liste(a) if rx.match(_pl(p.name))]
-        return sonuc
+        return [p for y in ([yil] if yil else self.yillar())
+                for a in ([ay] if ay else range(12, 0, -1))
+                for p in self._liste(y, a) if rx.match(_pl(p.name))]
+
+
+def _kayit_yili(kayit: dict):
+    d = uyari.gelis_tarihi(kayit)
+    if d:
+        return d.year
+    a = str((kayit.get("arsiv") or {}).get("tarih") or "")[:4]
+    return int(a) if a.isdigit() else None
 
 
 def _kayit_ayi(kayit: dict):
@@ -198,10 +212,19 @@ def kayit_icin(indeks: KlasorIndeksi, kayit: dict) -> dict:
     secili = ((kayit.get("takip") or {}).get("klasor")) or ""
     adaylar = [Path(secili)] if secili else []
     if not adaylar:
-        ay = _kayit_ayi(kayit)
-        adaylar = indeks.bul(kayit.get("plaka", ""), ay) if ay else []
-        if not adaylar:                          # ay klasörü tutmadıysa tüm aylara bak
-            adaylar = indeks.bul(kayit.get("plaka", ""))
+        plaka = kayit.get("plaka", "")
+        ay, yil = _kayit_ayi(kayit), _kayit_yili(kayit)
+        adaylar = indeks.bul(plaka, ay, yil) if ay else []
+        if not adaylar:                      # önce dosyanın yılı, yıl sınırında komşu yıl
+            yillar = [yil] if yil else [None]
+            if yil and ay and ay <= 2:
+                yillar.append(yil - 1)
+            if yil and ay and ay >= 11:
+                yillar.append(yil + 1)
+            for y in yillar:
+                adaylar = indeks.bul(plaka, None, y)
+                if adaylar:
+                    break
     sonuc = {"klasor": None, "adaylar": adaylar, "durum": "klasor_yok",
              "bulunan": {}, "eksik": [], "tanimsiz": []}
     if not adaylar:
