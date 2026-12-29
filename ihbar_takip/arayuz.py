@@ -15,7 +15,7 @@ from pathlib import Path
 from PySide6 import QtCore, QtGui, QtWidgets
 from PySide6.QtCore import Qt
 
-from . import arsiv, config, evrak, gorunum, kopya, siteler, uyari, foto
+from . import arsiv, config, evrak, gorunum, kopya, siteler, uyari, foto, yonetici
 from .config import ALT_DURUM, ARAC_DURUMLARI, HASAR_TIPLERI
 from .depo import Depo, simdi
 
@@ -82,8 +82,32 @@ QPushButton#sayac { padding: 7px 14px; }
 """)
 
 
+_EK = string.Template("""
+QDialog, QMessageBox, QInputDialog, QFileDialog { background: $kart; }
+QMenu { background: $kart; border: 1px solid $kenar; padding: 4px; }
+QMenu::item { color: $yazi; padding: 6px 22px; border-radius: 5px; }
+QMenu::item:selected { background: $vurgu; color: #ffffff; }
+QComboBox QAbstractItemView { background: $girdi; color: $yazi; selection-background-color: $vurgu; selection-color: #ffffff; }
+""")
+
+
 def qss(t: dict) -> str:
-    return _QSS.substitute(t)
+    app = QtWidgets.QApplication.instance()
+    if app:
+        ipuclari = app.styleHints()
+        if hasattr(ipuclari, "setColorScheme"):          # Qt 6.8+: pencere başlığı da uyar
+            ipuclari.setColorScheme(Qt.ColorScheme.Dark if t == TEMALAR["koyu"] else Qt.ColorScheme.Light)
+        p = QtGui.QPalette()
+        R = QtGui.QPalette.ColorRole
+        for rol, renk in ((R.Window, t["kart"]), (R.WindowText, t["yazi"]), (R.Base, t["girdi"]),
+                          (R.AlternateBase, t["alt"]), (R.Text, t["yazi"]), (R.Button, t["kart"]),
+                          (R.ButtonText, t["yazi"]), (R.Highlight, t["vurgu"]), (R.HighlightedText, "#ffffff"),
+                          (R.PlaceholderText, t["soluk"]), (R.ToolTipBase, "#fffbe6"), (R.ToolTipText, "#1b2333")):
+            p.setColor(rol, QtGui.QColor(renk))
+        for rol in (R.Text, R.WindowText, R.ButtonText):
+            p.setColor(QtGui.QPalette.ColorGroup.Disabled, rol, QtGui.QColor(t["soluk"]))
+        app.setPalette(p)
+    return _QSS.substitute(t) + _EK.substitute(t)
 
 
 QSS = qss(TEMALAR["acik"])
@@ -433,7 +457,7 @@ class Ana(QtWidgets.QMainWindow):
         self._ev_yol = Path(ayarlar.ayna_kok) / "evrak_onbellek.json"
         a = self._json(self._ayar_yol)
 # Yetki sistemi hazır: ayarlar.json'da "ana_pc": false yapılmadığı sürece herkeste açık
-        self.ana_pc = True if ana_pc else bool(a.get("ana_pc", True))
+        self.ana_pc = yonetici.yetkili(self.depo, ana_pc)
         self.tema_adi = a.get("tema") or self._sistem_temasi()
         AKTIF.clear(); AKTIF.update(TEMALAR[self.tema_adi])
         QtWidgets.QApplication.instance().setStyleSheet(qss(AKTIF))
@@ -811,6 +835,11 @@ class Ana(QtWidgets.QMainWindow):
         self.varlik_guncelle()
         from .yerlesim_yama import uygula
         uygula(self)
+        from . import kusur
+        kusur.kur(self)
+        from . import guncel_dugme
+        guncel_dugme.kur(self)
+        yonetici.kur(self)
 
     def _ozet(self, k: dict) -> dict:
         sbm = k.get("sbm") or {}
@@ -945,7 +974,7 @@ class Ana(QtWidgets.QMainWindow):
         if bekleyen:
             yazi += f" · <b style='color:#e5484d'>{bekleyen} kayıt sunucuya aktarılmayı bekliyor</b>"
         if self.ana_pc:
-            yazi += " · Ana PC"
+            yazi += " · Yönetici"
         self.durum_etiketi.setText(yazi)
 
     # ---------------------------------------------------------- liste ve tablo
@@ -1640,7 +1669,7 @@ class Ana(QtWidgets.QMainWindow):
         self._yaz_json(self._ayar_yol, {**self._json(self._ayar_yol), "ana_pc": acik})
 
     def pano_degisti(self):
-        if not self.ana_pc or self._islem:
+        if self._islem:
             return
         pano = QtWidgets.QApplication.clipboard()
         metin = pano.text() or ""
