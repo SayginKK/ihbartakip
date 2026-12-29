@@ -9,6 +9,13 @@ call :bul_python
 if not defined PYEXE goto :kurulum
 "%PYEXE%" -c "import PySide6" >nul 2>&1
 if errorlevel 1 goto :kurulum
+(
+  "%PYEXE%" -m ihbar_takip.guncelle
+  if errorlevel 10 (
+    "%~f0" %*
+    exit /b
+  )
+)
 set "PYW=%PYEXE:python.exe=pythonw.exe%"
 if not exist "%PYW%" set "PYW=%PYEXE%"
 if "%~d0"=="\\" goto :bekle

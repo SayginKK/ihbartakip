@@ -34,6 +34,7 @@ if /I "%KAYNAK%"=="%KURULUM_HEDEF%" (
 )
 
 popd
+if /I not "%KAYNAK%"=="%KURULUM_HEDEF%" >"%KURULUM_HEDEF%\kaynak.txt" echo %KAYNAK%
 pushd "%KURULUM_HEDEF%"
 if errorlevel 1 goto :klasor_hata
 
@@ -83,6 +84,7 @@ choice /c EH /n /m "      Ana PC mi? [E/H]: "
 if errorlevel 2 goto :ana_hayir
 set "ARG=ana"
 :ana_hayir
+set "ARG="
 
 echo [5/6] Windows pano gecmisi, kopyalanan kisisel bilgileri saklayabilir.
 choice /c EH /n /m "      Pano gecmisi kapatilsin mi (onerilir)? [E/H]: "

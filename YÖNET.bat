@@ -1,1 +1,1 @@
-python -m ihbar_takip.arayuz --ana
+@call "%~dp0Baslat.bat" ana
