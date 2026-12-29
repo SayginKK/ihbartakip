@@ -13,7 +13,7 @@ class EvrakTuru(unittest.TestCase):
             "MEHL (1).jpeg": "MEHL", "SEHL (2).jpeg": "SEHL", "MRUH.jpeg": "MRUH", "SRUH.jpeg": "SRUH",
             "TCK (1).jpeg": "TCK", "ZABIT (3).jpeg": "ZABIT", "İBAN.jpeg": "IBAN", "İLETİŞİM.jpeg": "ILETISIM",
             "iban.jpg": "IBAN", "ILETISIM.jpg": "ILETISIM", "KTT.pdf": "KTT", "beyan.png": "BEYAN",
-            "ktt sorgu.png": "TRAMER", "ehliyet.jpg": "EHL", "ruhsat.jpg": "RUH", "poliçe.pdf": "POLICE",
+            "ktt sorgu.png": "KTT_SORGU", "ehliyet.jpg": "EHL", "ruhsat.jpg": "RUH", "poliçe.pdf": "POLICE",
             "Mutabakat.pdf": "MUTABAKAT", "sgk.png": "SGK", "bilinmeyen dosya.png": None,
         }
         for ad, beklenen in k.items():

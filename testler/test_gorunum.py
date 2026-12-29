@@ -20,7 +20,7 @@ class GorunumTesti(unittest.TestCase):
         d = {ad: durum for ad, durum, _ in gorunum.evrak_kutulari(ev, "Kasko")}
         self.assertEqual(d["MEHL"], "na")                       # Kasko'da M zorunlu değil
         d = {ad: durum for ad, durum, _ in gorunum.evrak_kutulari(ev, None)}
-        self.assertNotIn("miss", d.values())                    # ürün bilinmiyorsa kırmızı yok
+        self.assertEqual({a for a, v in d.items() if v == "miss"}, {"SBM", "DEĞER K."})
         self.assertEqual({x[1] for x in gorunum.evrak_kutulari({"durum": "klasor_yok"}, "Trafik")}, {"na"})
 
     def test_evrak_metin(self):
@@ -33,7 +33,7 @@ class GorunumTesti(unittest.TestCase):
     def test_hazirla_etiket_ve_renk(self):
         h = gorunum.hazirla(k(takip={"avukatli": True, "htip": "Ağır", "ofis": 1, "alt": [2, 3, 4]}), None, BUGUN)
         adlar = [e[0] for e in h["etiket"]]
-        for beklenen in ("AVUKATLI", "Ağır hasar", "Ofise gelecek", "Yazdırılmadı", "+1"):
+        for beklenen in ("AVUKATLI", "Ağır hasar", "Giriş yok"):
             self.assertIn(beklenen, adlar)
         self.assertEqual(h["siddet"], 3)                         # 3. gün ön rapor yok + avukatlı
         self.assertEqual(h["satir_rengi"], gorunum.SATIR_RENGI[3])

@@ -46,8 +46,8 @@ class ArayuzTesti(unittest.TestCase):
     def test_02_panelden_otomatik_kayit(self):
         w = self.w
         w.sec_ref(429673)
+        w.alt_butonlar[1].click()
         w.s_yer.d["Serviste"].click()
-        w.l_alt.item(0).setSelected(True)        # Ctrl'suz tek tıkla seçilebilmeli
         w.t_not.setPlainText("deneme")
         QtTest.QTest.qWait(1200)
         t = w.depo.getir(429673)["takip"]
@@ -70,9 +70,9 @@ class ArayuzTesti(unittest.TestCase):
     def test_03b_coklu_durum_servis_telefon_gelis(self):
         w = self.w
         w.sec_ref(410002)
-        w.l_alt.item(0).setSelected(True); w.l_alt.item(4).setSelected(True)      # iki durum, Ctrl yok
         w.e_servis.setText("YENİ SERVİS"); w.e_tel.setText("0532 111 22 33"); w.e_gelis.setText("19.12.2026")
         w.panel_degisti()
+        w.alt_butonlar[1].click(); w.alt_butonlar[5].click()
         QtTest.QTest.qWait(1200)
         t = w.depo.getir(410002)["takip"]
         self.assertEqual((t["alt"], t["servis"], t["telefon"]), ([1, 5], "YENİ SERVİS", "0532 111 22 33"))
