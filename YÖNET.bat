@@ -1,1 +1,0 @@
-@call "%~dp0Baslat.bat" ana
