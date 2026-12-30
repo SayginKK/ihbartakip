@@ -22,7 +22,7 @@ def uygula(pencere):
 
     # alt durum çubuğuna, sunucu yazısının soluna
     for sira, w in enumerate(etiketler[:1] + kutular):
-        pencere.statusBar().insertPermanentWidget(sira, w)
+        pencere.statusBar().insertPermanentWidget(1 + sira, w)   # 0. sırada "kimler açık" yazısı var
         w.show()
 
     # arama kutusu en sağa

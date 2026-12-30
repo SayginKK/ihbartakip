@@ -15,7 +15,7 @@ from pathlib import Path
 from PySide6 import QtCore, QtGui, QtWidgets
 from PySide6.QtCore import Qt
 
-from . import arsiv, config, evrak, gorunum, kopya, siteler, uyari, foto, yonetici
+from . import arsiv, config, evrak, gorunum, kopya, siteler, uyari, foto, yonetici, indirilen
 from .config import ALT_DURUM, ARAC_DURUMLARI, HASAR_TIPLERI
 from .depo import Depo, simdi
 
@@ -806,6 +806,9 @@ class Ana(QtWidgets.QMainWindow):
         self.t_secili_evrak = QtCore.QTimer(self); self.t_secili_evrak.setInterval(15000); self.t_secili_evrak.timeout.connect(self.secili_evrak_yenile); self.t_secili_evrak.start()
         self.t_gorunen = QtCore.QTimer(self); self.t_gorunen.setSingleShot(True); self.t_gorunen.setInterval(500)
         self.t_gorunen.timeout.connect(self.gorunen_tara)
+        self._indirme_suruyor = False
+        self.t_indirilen = QtCore.QTimer(self); self.t_indirilen.setInterval(3000)
+        self.t_indirilen.timeout.connect(self.indirilen_tara); self.t_indirilen.start()
 
     # --------------------------------------------------------------- veri akışı
     def ilk_yukle(self):
@@ -1795,6 +1798,32 @@ class Ana(QtWidgets.QMainWindow):
             self.bilgi(f"Resim kaydedilemedi: {ex}", 9000)
             return kayit
         return self.depo.kaydet(kayit["ref"], {"arsiv.dosyalar": [ad], "arsiv.tarih": simdi()[:19]}, kaynak="kopya")
+    def indirilen_tara(self):
+        if self._indirme_suruyor or not self.tum:
+            return
+        yol = self._json(self._ayar_yol).get("indirilenler")     # tarayıcı başka klasöre indiriyorsa
+        kaynak = Path(yol) if yol else indirilen.klasor()
+        self._indirme_suruyor = True
+        tum, kabul, red = dict(self.tum), self.ay.kabul_arsiv, self.ay.red_arsiv
+        self._arka(lambda: indirilen.tasi(kaynak, tum, kabul, red), self.indirilen_bitti)
+
+    def indirilen_bitti(self, sonuc):
+        self._indirme_suruyor = False
+        if not isinstance(sonuc, list):
+            self.bilgi(f"İndirilen resim taşınamadı: {sonuc}", 9000)
+            return
+        for ref, ad in sonuc:
+            if ref not in self.tum:
+                continue
+            a = self.tum[ref].get("arsiv") or {}
+            d = {"arsiv.dosyalar": sorted(set(a.get("dosyalar") or []) | {ad})}
+            if not a.get("tarih"):
+                d["arsiv.tarih"] = simdi()[:19]
+            self.tum[ref] = self.depo.kaydet(ref, d, kaynak="kopya")
+            self.hazirla_bir(ref)
+            self.satir_guncelle(ref)
+            QtWidgets.QApplication.beep()
+            self.bilgi(f"Resim yakalandı ve arşive taşındı: {ad}")
 
     def liste_aktar(self, liste, pano, metin):
         self._islem = True
