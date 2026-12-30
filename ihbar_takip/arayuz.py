@@ -722,6 +722,7 @@ class Ana(QtWidgets.QMainWindow):
         bolum("Evrak")
         self.p_evrak = QtWidgets.QLabel(); self.p_evrak.setWordWrap(True); self.p_evrak.setTextFormat(Qt.TextFormat.RichText)
         v.addWidget(self.p_evrak)
+        self.p_evrak.hide()
         self.p_evrak_kutu_w = QtWidgets.QWidget()
         self.p_evrak_kutu_l = QtWidgets.QGridLayout(self.p_evrak_kutu_w)
         self.p_evrak_kutu_l.setContentsMargins(0, 2, 0, 4)
@@ -843,6 +844,11 @@ class Ana(QtWidgets.QMainWindow):
         from . import guncel_dugme
         guncel_dugme.kur(self)
         yonetici.kur(self)
+        from . import evrak_sutun, yonetici_ek
+        evrak_sutun.kur(self)
+        yonetici_ek.kur(self)
+        from . import mesaj
+        mesaj.kur(self)
 
     def _ozet(self, k: dict) -> dict:
         sbm = k.get("sbm") or {}
